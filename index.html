@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>扫码投票 · 实时词云</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: system-ui, 'Segoe UI', 'PingFang SC', Roboto, 'Helvetica Neue', sans-serif;
+            background: #1a1a2e;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        /* 主容器：左边大屏词云，右边管理面板 */
+        .dashboard {
+            max-width: 1400px;
+            width: 100%;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 24px;
+            background: #0f0f1a;
+            border-radius: 32px;
+            padding: 24px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+        }
+
+        /* 左侧：词云展示区 (大屏幕效果) */
+        .cloud-area {
+            flex: 3;
+            min-width: 280px;
+            background: #16213e;
+            border-radius: 28px;
+            padding: 20px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .cloud-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 2px solid #0f3460;
+        }
+
+        .cloud-header h2 {
+            color: #e94560;
+            font-size: 1.8rem;
+            letter-spacing: 2px;
+        }
+
+        .vote-count {
+            color: #a5d8ff;
+            background: #0f3460;
+            padding: 6px 14px;
+            border-radius: 40px;
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+
+        /* 词云容器 */
+        .wordcloud-wrapper {
+            flex: 1;
+            min-height: 500px;
+            background: #0a0f1f;
+            border-radius: 24px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            overflow: hidden;
+            padding: 20px;
+        }
+
+        canvas {
+            max-width: 100%;
+            height: auto;
+            background: #0a0f1f;
+            border-radius: 20px;
+            transition: all 0.2s;
+        }
+
+        /* 右侧面板 */
+        .control-area {
+            flex: 1.2;
+            min-width: 280px;
+            background: #1e2a47;
+            border-radius: 28px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 28px;
+        }
+
+        .card {
+            background: #0f3460;
+            border-radius: 24px;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .card h3 {
+            color: #ffd966;
+            margin-bottom: 16px;
+            font-size: 1.4rem;
+        }
+
+        /* 二维码区域 */
+        .qrcode-box {
+            background: white;
+            padding: 20px;
+            border-radius: 24px;
+            display: inline-block;
+            margin: 10px auto;
+        }
+        #qrcode {
+            display: flex;
+            justify-content: center;
+        }
+        .vote-url {
+            background: #010514;
+            color: #8db5e3;
+            padding: 8px 12px;
+            border-radius: 60px;
+            font-size: 0.7rem;
+            word-break: break-all;
+            margin-top: 12px;
+            font-family: monospace;
+        }
+
+        .reset-btn {
+            background: #e94560;
+            border: none;
+            color: white;
+            padding: 12px 20px;
+            border-radius: 40px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+            margin-top: 12px;
+            width: 100%;
+        }
+        .reset-btn:hover {
+            background: #c22d4a;
+            transform: scale(0.98);
+        }
+
+        .info-text {
+            color: #b0c4f0;
+            font-size: 0.8rem;
+            margin-top: 16px;
+        }
+
+        footer {
+            font-size: 0.7rem;
+            text-align: center;
+            color: #5a6e8a;
+            margin-top: 16px;
+        }
+
+        @media (max-width: 780px) {
+            .dashboard {
+                flex-direction: column;
+            }
+            .cloud-header h2 {
+                font-size: 1.3rem;
+            }
+        }
+    </style>
+    <!-- 引入二维码库 & 词云库 -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs2@0.0.2/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/wordcloud2.js/1.0.2/wordcloud2.min.js"></script>
+</head>
+<body>
+<div class="dashboard">
+    <!-- 左侧词云大屏幕 -->
+    <div class="cloud-area">
+        <div class="cloud-header">
+            <h2>✨ 实时词云投票 ✨</h2>
+            <div class="vote-count">📊 总票数: <span id="totalVotes">0</span></div>
+        </div>
+        <div class="wordcloud-wrapper">
+            <canvas id="wordcloudCanvas" width="800" height="500" style="width:100%; height:auto; max-width:800px; aspect-ratio:800/500"></canvas>
+        </div>
+        <div class="info-text">
+            💡 词越大表示投票数越多 · 手机扫码即可参与
+        </div>
+    </div>
+
+    <!-- 右侧：二维码 + 管理 -->
+    <div class="control-area">
+        <div class="card">
+            <h3>📱 扫码投票</h3>
+            <div id="qrcode"></div>
+            <div class="vote-url" id="voteUrlDisplay">加载中...</div>
+        </div>
+        <div class="card">
+            <h3>⚙️ 管理</h3>
+            <button class="reset-btn" id="resetDataBtn">🗑️ 重置全部投票</button>
+            <div class="info-text" style="margin-top:12px">
+                ✅ 所有投票数据保存在你的浏览器中<br>
+                🖥️ 大屏端实时更新词云效果
+            </div>
+        </div>
+        <footer>
+            🔗 直接分享投票链接给好友亦可<br>
+            💾 数据存储于本地 (localStorage)
+        </footer>
+    </div>
+</div>
+
+<script>
+    // ---------- 1. 数据管理 ----------
+    let voteData = {};   // { "词语": 票数, ... }
+    
+    // 从 localStorage 加载已有投票
+    function loadData() {
+        const stored = localStorage.getItem('vote_wordcloud_data');
+        if(stored) {
+            try {
+                voteData = JSON.parse(stored);
+            } catch(e) { voteData = {}; }
+        } else {
+            // 演示数据，确保打开时有一些样例（也可以为空）
+            voteData = {
+                "🎉 精彩": 5,
+                "✨ 创新": 4,
+                "❤️ 实用": 7,
+                "🚀 流畅": 3,
+                "🎨 美观": 6
+            };
+            saveData();
+        }
+        updateTotalCount();
+    }
+    
+    function saveData() {
+        localStorage.setItem('vote_wordcloud_data', JSON.stringify(voteData));
+        updateTotalCount();
+        renderWordCloud();  // 每次保存后重绘词云
+    }
+    
+    // 更新总投票数显示
+    function updateTotalCount() {
+        let total = 0;
+        for(let key in voteData) {
+            total += voteData[key];
+        }
+        document.getElementById('totalVotes').innerText = total;
+    }
+    
+    // 添加投票（核心功能）
+    function addVote(word) {
+        if(!word || word.trim() === "") return false;
+        let cleanWord = word.trim().substring(0, 20);  // 限制长度
+        if(voteData[cleanWord]) {
+            voteData[cleanWord] += 1;
+        } else {
+            voteData[cleanWord] = 1;
+        }
+        saveData();   // 保存 + 刷新词云
+        return true;
+    }
+    
+    // 重置所有数据
+    function resetAll() {
+        if(confirm("⚠️ 确定要重置所有投票数据吗？词云将清空。")) {
+            voteData = {};
+            saveData();
+            renderWordCloud();
+        }
+    }
+    
+    // ---------- 2. 词云渲染 (WordCloud2) ----------
+    let currentWordList = [];
+    
+    function prepareWordList() {
+        const words = [];
+        for(let text in voteData) {
+            let weight = voteData[text];
+            if(weight > 0 && text.length > 0) {
+                words.push([text, weight]);
+            }
+        }
+        // 如果没有任何词语，给一个默认提示词语
+        if(words.length === 0) {
+            words.push(["✨ 暂无投票", 1], ["扫码参与", 1]);
+        }
+        return words;
+    }
+    
+    let canvas = document.getElementById('wordcloudCanvas');
+    let redrawTimeout = null;
+    
+    function renderWordCloud() {
+        if(!canvas) return;
+        // 清除之前的绘画任务 (防止闪烁)
+        if(redrawTimeout) clearTimeout(redrawTimeout);
+        redrawTimeout = setTimeout(() => {
+            const wordsArray = prepareWordList();
+            if(wordsArray.length === 0) return;
+            
+            // 获取实际渲染尺寸 (保持清晰)
+            const container = canvas.parentElement;
+            const containerWidth = container.clientWidth - 20;
+            const targetWidth = Math.min(800, containerWidth);
+            const targetHeight = Math.floor(targetWidth * 500 / 800);
+            
+            canvas.width = targetWidth;
+            canvas.height = targetHeight;
+            canvas.style.width = `${targetWidth}px`;
+            canvas.style.height = `${targetHeight}px`;
+            
+            // 调用 wordcloud2 库
+            if (window.WordCloud) {
+                try {
+                    window.WordCloud(canvas, {
+                        list: wordsArray,
+                        gridSize: 12,
+                        weightFactor: function(w) { 
+                            // 让权重影响字体大小: 基础10 + 权重*2.5 ，最大68
+                            return Math.min(68, 10 + w * 2.2);
+                        },
+                        fontFamily: "'Segoe UI', 'PingFang SC', Roboto, sans-serif",
+                        color: function(word, weight) {
+                            // 根据权重随机暖色系
+                            const hue = (weight * 17 + 200) % 360;
+                            return `hsl(${hue}, 75%, 60%)`;
+                        },
+                        rotateRatio: 0.4,
+                        minSize: 12,
+                        shape: 'circle',
+                        backgroundColor: '#0a0f1f'
+                    });
+                } catch(e) {
+                    console.warn("wordcloud render error", e);
+                }
+            } else {
+                console.warn("WordCloud库未加载完成，稍后重试");
+                setTimeout(renderWordCloud, 200);
+            }
+        }, 80);
+    }
+    
+    // 监听resize重新绘制
+    let resizeTimer;
+    window.addEventListener('resize', function() {
+        if(resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+            if(voteData) renderWordCloud();
+        }, 200);
+    });
+    
+    // ---------- 3. 投票页面逻辑 (内嵌投票表单 + 路由模拟) ----------
+    // 为了让手机扫码直接进入一个简单干净的投票界面，我们动态检测URL hash 或者参数。
+    // 如果URL包含 ?vote=1 或 #vote，则显示投票浮层？为了让手机体验最好，我们做一个轻量级的“全屏投票模式”
+    // 并且为了扫码直接投票，不需要额外html: 同一个页面根据 window.location 参数展现不同视图。
+    // 简单: 如果URL中有参数 ?mode=vote 则直接展示手机投票界面，否则展示大屏词云。
+    // 这样扫描同一个链接，通过参数可以分开体验。但通常我们希望大屏幕展示词云，手机访问自动看到投票页。
+    // 更好: 我们在二维码中直接包含 ?vote=1 , 手机访问自动进入投票界面。
+    
+    function isVoteMode() {
+        return window.location.search.includes('vote=1') || window.location.hash === '#vote';
+    }
+    
+    // 渲染投票页 (手机专用)
+    function renderVotePage() {
+        document.body.innerHTML = `
+            <div style="max-width:500px; margin:40px auto; background: #f5f7fe; border-radius: 48px; padding: 32px 24px; font-family: system-ui; box-shadow: 0 20px 35px rgba(0,0,0,0.1); text-align:center;">
+                <div style="font-size: 3rem;">🗳️</div>
+                <h1 style="margin: 16px 0 8px; color:#1e2a47;">现场投票</h1>
+                <p style="color:#4a627a;">输入你的想法或评价，实时汇入词云</p>
+                <div style="background:white; border-radius: 60px; margin: 30px 0 20px; padding: 4px 20px; display:flex; gap:12px; align-items:center; border:1px solid #ccd7f0;">
+                    <input type="text" id="voteWordInput" placeholder="例如: 太棒了, 实用, 有趣..." style="flex:1; border:none; padding: 16px 0; font-size:1rem; outline:none;">
+                    <button id="submitVoteBtn" style="background:#e94560; border:none; color:white; padding:10px 22px; border-radius:40px; font-weight:bold; cursor:pointer;">投票</button>
+                </div>
+                <div id="voteMessage" style="font-size:0.85rem; color:#2c7a4d;"></div>
+                <div style="margin-top: 36px; font-size:0.75rem; color:#7e95b0;">✨ 你的投票会立刻显示在大屏幕词云上 ✨</div>
+                <button id="backToScreenBtn" style="margin-top: 32px; background:none; border:1px solid #b8c9e5; padding:8px 18px; border-radius:30px; color:#2c496c;">← 返回大屏模式</button>
+            </div>
+        `;
+        
+        const inputEl = document.getElementById('voteWordInput');
+        const submitBtn = document.getElementById('submitVoteBtn');
+        const msgDiv = document.getElementById('voteMessage');
+        
+        submitBtn.addEventListener('click', () => {
+            const val = inputEl.value.trim();
+            if(val === "") {
+                msgDiv.innerText = "请输入词语后再投票~";
+                msgDiv.style.color = "#c7362b";
+                return;
+            }
+            // 调用 localStorage 写入数据 (同一 origin 下共享)
+            const existingData = localStorage.getItem('vote_wordcloud_data');
+            let currentVotes = {};
+            if(existingData) {
+                try{ currentVotes = JSON.parse(existingData); } catch(e) {}
+            }
+            let clean = val.substring(0, 20);
+            if(currentVotes[clean]) {
+                currentVotes[clean] += 1;
+            } else {
+                currentVotes[clean] = 1;
+            }
+            localStorage.setItem('vote_wordcloud_data', JSON.stringify(currentVotes));
+            msgDiv.innerText = `✅ 投票成功！ “${clean}” +1 ✨`;
+            msgDiv.style.color = "#1f8a4c";
+            inputEl.value = "";
+            // 触发另一个标签页刷新? 为了大屏同步我们不需要其他动作，但大屏需要重新渲染 — 大屏可以通过 storage 事件监听更新
+            // 发送自定义事件, 让同一个域名下其他页面实时更新。因为是同源，当前大屏页面会监听到 storage 事件。
+            window.dispatchEvent(new StorageEvent('storage', {
+                key: 'vote_wordcloud_data',
+                newValue: localStorage.getItem('vote_wordcloud_data')
+            }));
+            setTimeout(() => {
+                msgDiv.innerText = "";
+            }, 1500);
+        });
+        
+        document.getElementById('backToScreenBtn').addEventListener('click', () => {
+            // 回到大屏：移除参数
+            const url = new URL(window.location.href);
+            url.searchParams.delete('vote');
+            window.location.href = url.toString();
+        });
+    }
+    
+    // 大屏模式 (正常dashboard)
+    function renderDashboard() {
+        // 恢复原本html结构？实际已经存在，但如果 voteMode 修改过body，需要重建
+        // 因为如果一开始是vote模式，整个body被替换了，我们需要重新构建DOM。
+        // 简单粗暴: 刷新页面? 为了不用太复杂，在首次加载时判断模式。
+        // 首次加载时如果 mode != vote 正常显示dashboard即可，不需要重建。
+        // 但backToScreen时 会跳转无vote参数的链接，重新加载页面，将执行非vote模式，从而显示正常界面。
+        // 所以这个函数在普通模式下不需要做额外重建，因为页面已经是dashboard。
+    }
+    
+    // ---------- 4. 初始化核心入口 & 跨标签页同步 ----------
+    function initApp() {
+        // 先判断投票模式
+        if(isVoteMode()) {
+            renderVotePage();
+            return;
+        }
+        
+        // 否则正常展示Dashboard（当前HTML结构是完整的）
+        loadData();
+        // 监听 storage 事件 (当其他页面（手机）投票时，大屏幕自动更新数据)
+        window.addEventListener('storage', (e) => {
+            if(e.key === 'vote_wordcloud_data') {
+                if(e.newValue) {
+                    try {
+                        voteData = JSON.parse(e.newValue);
+                        saveData(); // 更新总数、词云重绘
+                    } catch(err) {}
+                } else {
+                    voteData = {};
+                    saveData();
+                }
+            }
+        });
+        
+        // 重置按钮
+        const resetBtn = document.getElementById('resetDataBtn');
+        if(resetBtn) resetBtn.addEventListener('click', resetAll);
+        
+        // 生成二维码（包含当前地址+vote参数）
+        const baseUrl = window.location.href.split('?')[0].split('#')[0];
+        const voteUrl = baseUrl + '?vote=1';
+        document.getElementById('voteUrlDisplay').innerText = voteUrl;
+        // 清除已有二维码容器重新生成
+        const qrcodeDiv = document.getElementById('qrcode');
+        qrcodeDiv.innerHTML = "";
+        new QRCode(qrcodeDiv, {
+            text: voteUrl,
+            width: 160,
+            height: 160,
+            colorDark: "#000000",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.H
+        });
+        
+        // 初始绘制词云
+        setTimeout(() => {
+            renderWordCloud();
+        }, 200);
+    }
+    
+    // 启动
+    initApp();
+</script>
+</body>
+</html>
